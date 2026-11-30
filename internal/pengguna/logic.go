@@ -208,7 +208,7 @@ func (h *Handler) ResetPassword(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "Pengguna tidak ditemukan")
 	}
 
-	if !password.Valid {
+	if !password.Valid || password.String == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "Akun OAuth tidak memiliki password")
 	}
 

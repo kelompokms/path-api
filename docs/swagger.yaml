@@ -562,6 +562,9 @@ definitions:
       email:
         example: johndoe@example.com
         type: string
+      has_password:
+        example: true
+        type: boolean
       id:
         example: 1
         type: integer

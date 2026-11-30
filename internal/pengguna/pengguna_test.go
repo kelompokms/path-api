@@ -44,20 +44,45 @@ func TestGetPengguna(t *testing.T) {
 	e := echo.New()
 	e.Validator = utils.NewValidator()
 
-	t.Run("successful get", func(t *testing.T) {
+	t.Run("successful get with password", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/pengguna", nil)
 		rec := httptest.NewRecorder()
 		c := e.NewContext(req, rec)
 		setAuthContext(c, 1, false)
 
-		rows := pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "role", "admin"}).
-			AddRow(int32(1), "John Doe", "john@example.com", pgtype.Text{String: "", Valid: false}, pgtype.Text{String: "", Valid: false}, "murid", false)
+		rows := pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "role", "admin", "has_password"}).
+			AddRow(int32(1), "John Doe", "john@example.com", pgtype.Text{String: "", Valid: false}, pgtype.Text{String: "", Valid: false}, "murid", false, true)
 
 		mockPool.ExpectQuery("SELECT").WithArgs(int32(1)).WillReturnRows(rows)
 
 		err := h.Get(c)
 		assert.NoError(t, err)
 		assert.Equal(t, http.StatusOK, rec.Code)
+
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, true, resp["has_password"])
+		assert.NoError(t, mockPool.ExpectationsWereMet())
+	})
+
+	t.Run("successful get OAuth user without password", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/pengguna", nil)
+		rec := httptest.NewRecorder()
+		c := e.NewContext(req, rec)
+		setAuthContext(c, 2, false)
+
+		rows := pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "role", "admin", "has_password"}).
+			AddRow(int32(2), "OAuth User", "oauth@example.com", pgtype.Text{String: "", Valid: false}, pgtype.Text{String: "", Valid: false}, "murid", false, false)
+
+		mockPool.ExpectQuery("SELECT").WithArgs(int32(2)).WillReturnRows(rows)
+
+		err := h.Get(c)
+		assert.NoError(t, err)
+		assert.Equal(t, http.StatusOK, rec.Code)
+
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, false, resp["has_password"])
 		assert.NoError(t, mockPool.ExpectationsWereMet())
 	})
 }
@@ -239,5 +264,34 @@ func TestResetPassword(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.NoError(t, mockPool.ExpectationsWereMet())
+	})
+
+	t.Run("rejects reset password for OAuth account without password", func(t *testing.T) {
+		for _, emptyPwd := range []pgtype.Text{
+			{Valid: false},
+			{String: "", Valid: true},
+		} {
+			reqBody := ResetPasswordRequest{
+				OldPassword: "oldpassword123",
+				NewPassword: "newpassword123",
+			}
+			jsonBody, _ := json.Marshal(reqBody)
+
+			req := httptest.NewRequest(http.MethodPost, "/pengguna/reset-password", bytes.NewReader(jsonBody))
+			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+			rec := httptest.NewRecorder()
+			c := e.NewContext(req, rec)
+			setAuthContext(c, 2, false)
+
+			mockPool.ExpectQuery("SELECT").WithArgs(int32(2)).WillReturnRows(
+				pgxmock.NewRows([]string{"password"}).AddRow(emptyPwd),
+			)
+
+			err := h.ResetPassword(c)
+			var httpErr *echo.HTTPError
+			require.ErrorAs(t, err, &httpErr)
+			assert.Equal(t, http.StatusBadRequest, httpErr.Code)
+			assert.NoError(t, mockPool.ExpectationsWereMet())
+		}
 	})
 }

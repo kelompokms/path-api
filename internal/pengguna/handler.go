@@ -38,6 +38,7 @@ type GetPenggunaSuccessResponse struct {
 	ProfilePicture string `json:"profile_picture" example:"joe_mama.jpg"`
 	Role           string `json:"role" example:"murid"`
 	Admin          bool   `json:"admin" example:"false"`
+	HasPassword    bool   `json:"has_password" example:"true"`
 }
 
 type GetPenggunaFailure401Response struct {

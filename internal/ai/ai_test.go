@@ -187,8 +187,8 @@ func TestKoreksiTugasReadsSubmissionsAndReturnsScores(t *testing.T) {
 			AddRow(int32(10), "Kuis HTML", pgtype.Text{String: "Kerjakan", Valid: true}, []string{}, int32(2), int32(1), int32(1), now, true, pgtype.Timestamp{}))
 	mock.ExpectQuery("SELECT p.id, p.nama, p.email, p.phone, p.profile_picture").
 		WithArgs(int32(2)).
-		WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "role", "admin"}).
-			AddRow(int32(2), "Pak Budi", "budi@school.id", pgtype.Text{}, pgtype.Text{}, "guru", false))
+		WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "role", "admin", "has_password"}).
+			AddRow(int32(2), "Pak Budi", "budi@school.id", pgtype.Text{}, pgtype.Text{}, "guru", false, true))
 	mock.ExpectQuery("FROM pengumpulan_tugas pt").
 		WithArgs(int32(10)).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "postingan_id", "pengguna_id", "nama", "email", "profile_picture", "lampiran", "nilai", "dibuat"}).
@@ -422,8 +422,8 @@ func TestSimilarityIndikasiRingkasAndOpsUsage(t *testing.T) {
 				AddRow(int32(10), "Tugas 1", pgtype.Text{}, []string{}, int32(2), int32(1), int32(1), now, true, pgtype.Timestamp{}))
 		mock.ExpectQuery("SELECT p.id, p.nama, p.email, p.phone, p.profile_picture").
 			WithArgs(int32(2)).
-			WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "role", "admin"}).
-				AddRow(int32(2), "Pak Budi", "budi@school.id", pgtype.Text{}, pgtype.Text{}, "guru", false))
+			WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "role", "admin", "has_password"}).
+				AddRow(int32(2), "Pak Budi", "budi@school.id", pgtype.Text{}, pgtype.Text{}, "guru", false, true))
 		mock.ExpectQuery("FROM pengumpulan_tugas pt").
 			WithArgs(int32(10)).
 			WillReturnRows(pgxmock.NewRows([]string{"id", "postingan_id", "pengguna_id", "nama", "email", "profile_picture", "lampiran", "nilai", "dibuat"}).

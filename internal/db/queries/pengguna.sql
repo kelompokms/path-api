@@ -60,7 +60,7 @@ WHERE ak.pengguna_id = $1 AND ak.guru = TRUE AND p.aktif = TRUE
 LIMIT 1;
 
 -- name: GetPengguna :one
-SELECT p.id, p.nama, p.email, p.phone, p.profile_picture, rp.nama AS role, (rp.nama = 'admin')::boolean AS admin
+SELECT p.id, p.nama, p.email, p.phone, p.profile_picture, rp.nama AS role, (rp.nama = 'admin')::boolean AS admin, (p.password IS NOT NULL AND p.password <> '')::boolean AS has_password
 FROM pengguna p
 JOIN role_pengguna rp ON rp.id = p.id_role_pengguna
 WHERE p.id = $1 AND p.aktif = TRUE LIMIT 1;

@@ -3838,6 +3838,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "johndoe@example.com"
                 },
+                "has_password": {
+                    "type": "boolean",
+                    "example": true
+                },
                 "id": {
                     "type": "integer",
                     "example": 1
