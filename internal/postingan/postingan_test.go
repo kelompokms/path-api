@@ -1,6 +1,7 @@
 package postingan
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"net/http"
@@ -27,6 +28,73 @@ func setAuthContext(c *echo.Context, userID int32, admin bool) {
 		Admin:  admin,
 	})
 	c.Set("user", token)
+}
+
+func TestClassEvents(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mock.Close()
+	mock.ExpectQuery("SELECT id FROM kelas").WithArgs("ABC").
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(int32(1)))
+	mock.ExpectQuery("SELECT EXISTS").WithArgs("ABC", int32(2)).
+		WillReturnRows(pgxmock.NewRows([]string{"is_anggota"}).AddRow(true))
+	mock.ExpectQuery("SELECT COALESCE").WithArgs(int32(2), int32(1)).
+		WillReturnRows(pgxmock.NewRows([]string{"is_guru"}).AddRow(false))
+	e := echo.New()
+	h := New(db.New(mock))
+	e.GET("/kelas/:kode_kelas/events", func(c *echo.Context) error {
+		setAuthContext(c, 2, false)
+		return h.Events(c)
+	})
+	server := httptest.NewServer(e)
+	defer server.Close()
+	client := server.Client()
+	client.Timeout = 3 * time.Second
+	resp, err := client.Get(server.URL + "/kelas/ABC/events?tugas=7")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	reader := bufio.NewReader(resp.Body)
+	line, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "data: ready\n", line)
+	reader.ReadString('\n')
+	notifyClass("ABC", 7, 2)
+	line, err = reader.ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "data: refresh\n", line)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDashboardEventScope(t *testing.T) {
+	l := &listener{user: 5, classes: map[string]bool{"BIO": false, "RPL": true}, changed: make(chan struct{}, 1)}
+	listeners.Store(l, true)
+	defer listeners.Delete(l)
+	notifyClass("OTHER", 0, 0)
+	notifyClass("BIO", 7, 6)
+	assert.Empty(t, l.changed)
+	notifyClass("BIO", 7, 5)
+	require.Len(t, l.changed, 1)
+	<-l.changed
+	notifyClass("RPL", 8, 6)
+	require.Len(t, l.changed, 1)
+	<-l.changed
+	notifyClass("BIO", 0, 0)
+	assert.Len(t, l.changed, 1)
+}
+
+func TestClassEventScope(t *testing.T) {
+	l := &listener{code: "ABC", user: 2, task: 7, changed: make(chan struct{}, 1)}
+	listeners.Store(l, true)
+	defer listeners.Delete(l)
+	notifyClass("XYZ", 0, 0)
+	notifyClass("ABC", 8, 2)
+	notifyClass("ABC", 7, 3)
+	assert.Empty(t, l.changed)
+	l.teacher = true
+	notifyClass("ABC", 7, 3)
+	notifyClass("ABC", 7, 4)
+	assert.Len(t, l.changed, 1)
 }
 
 func TestListTipe(t *testing.T) {
@@ -509,6 +577,16 @@ func TestEditPostingan(t *testing.T) {
 	})
 }
 
+func TestNamedUploadPath(t *testing.T) {
+	const prefix = "/uploads/2026/12/17/abcdef0123456789abcdef0123456789_"
+	name := prefix + "Tugas 1 – RPL.pdf"
+	got, err := normalizeLampiran([]string{name})
+	require.NoError(t, err)
+	assert.Equal(t, []string{name}, got)
+	_, err = normalizeLampiran([]string{prefix + "../file.pdf"})
+	assert.Error(t, err)
+}
+
 func TestNormalizeLampiran(t *testing.T) {
 	uploadPath := "/uploads/2026/11/08/" + strings.Repeat("a", 32) + ".pdf"
 
@@ -831,11 +909,43 @@ func TestTarikPengumpulan(t *testing.T) {
 			WithArgs(int32(20), int32(2)).
 			WillReturnRows(pgxmock.NewRows([]string{"id", "postingan_id", "pengguna_id", "lampiran", "nilai", "dibuat"}))
 
+		mockPool.ExpectQuery("SELECT id, postingan_id, pengguna_id, lampiran, nilai, dibuat FROM pengumpulan_tugas").
+			WithArgs(int32(20), int32(2)).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "postingan_id", "pengguna_id", "lampiran", "nilai", "dibuat"}))
+
 		err := h.TarikPengumpulan(c)
 		assert.Error(t, err)
 		httpErr, ok := err.(*echo.HTTPError)
 		require.True(t, ok)
 		assert.Equal(t, http.StatusNotFound, httpErr.Code)
+		assert.NoError(t, mockPool.ExpectationsWereMet())
+	})
+
+	t.Run("rejects withdrawal of a zero grade", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodDelete, "/kelas/ABC123/postingan/20/pengumpulan", nil)
+		rec := httptest.NewRecorder()
+		c := e.NewContext(req, rec)
+		c.SetPathValues(echo.PathValues{
+			{Name: "kode_kelas", Value: "ABC123"},
+			{Name: "postinganID", Value: "20"},
+		})
+		setAuthContext(c, 2, false)
+
+		expectAuthorizeMuridTugas(mockPool, "ABC123", 1, 2, 20, 1)
+		mockPool.ExpectQuery("DELETE FROM pengumpulan_tugas .*nilai IS NULL.*tenggat_waktu >").
+			WithArgs(int32(20), int32(2)).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "postingan_id", "pengguna_id", "lampiran", "nilai", "dibuat"}))
+
+		mockPool.ExpectQuery("SELECT id, postingan_id, pengguna_id, lampiran, nilai, dibuat FROM pengumpulan_tugas").
+			WithArgs(int32(20), int32(2)).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "postingan_id", "pengguna_id", "lampiran", "nilai", "dibuat"}).
+				AddRow(int32(11), int32(20), int32(2), []string{}, pgtype.Int2{Valid: true}, pgtype.Timestamp{}))
+
+		err := h.TarikPengumpulan(c)
+		assert.Error(t, err)
+		httpErr, ok := err.(*echo.HTTPError)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusConflict, httpErr.Code)
 		assert.NoError(t, mockPool.ExpectationsWereMet())
 	})
 

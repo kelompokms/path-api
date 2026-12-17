@@ -48,7 +48,7 @@ func actorIDForClaims(claims *utils.JWTCustomClaims) string {
 		return "siswa:0"
 	}
 	role := strings.ToLower(strings.TrimSpace(claims.Role))
-	if claims.IsAdmin() || role == "guru" {
+	if role == "guru" {
 		return fmt.Sprintf("guru:%d", claims.UserID)
 	}
 	return fmt.Sprintf("siswa:%d", claims.UserID)
@@ -621,10 +621,7 @@ func (h *Handler) ExplainMateri(c *echo.Context) error {
 			log.Println("ai download explain artifact error:", err)
 			return echo.NewHTTPError(http.StatusBadGateway, "Gagal mengunduh file penjelasan AI")
 		}
-		fileName := strings.TrimSpace(finalJob.Artifact.Name)
-		if fileName == "" {
-			fileName = "penjelasan-ai.pdf"
-		}
+		fileName := artifactName(finalJob.Artifact.Name, "penjelasan-ai.pdf", "Penjelasan", judul)
 		saved, err := files.SaveUploadedBytes(fileName, path.Ext(fileName), artifactBytes)
 		if err != nil {
 			log.Println("ai save explain artifact error:", err)
@@ -765,10 +762,7 @@ func (h *Handler) GenerateMateri(c *echo.Context) error {
 			log.Println("ai download materi artifact error:", err)
 			return echo.NewHTTPError(http.StatusBadGateway, "Gagal mengunduh file materi hasil AI")
 		}
-		fileName := strings.TrimSpace(finalJob.Artifact.Name)
-		if fileName == "" {
-			fileName = "materi-ai.pdf"
-		}
+		fileName := artifactName(finalJob.Artifact.Name, "materi-ai.pdf", "Materi", judul)
 		saved, err := files.SaveUploadedBytes(fileName, path.Ext(fileName), artifactBytes)
 		if err != nil {
 			log.Println("ai save materi artifact error:", err)
@@ -805,7 +799,24 @@ func readSafeUploadFile(rawPath string) (string, []byte, bool) {
 	if err != nil || len(data) == 0 {
 		return "", nil, false
 	}
-	return path.Base(trimmed), data, true
+	return files.DisplayName(path.Base(trimmed)), data, true
+}
+
+func artifactName(name, fallback, label, title string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = fallback
+	}
+	ext := path.Ext(name)
+	switch strings.ToLower(strings.TrimSuffix(name, ext)) {
+	case "materi", "materi-ai", "penjelasan-ai", "telaah-dokumen", "ringkasan", "ringkasan-dokumen-ai",
+		"rekap", "rekap-koreksi-ai", "rekap-kemiripan-ai", "laporan-indikasi-ai":
+		if title = strings.TrimSpace(title); title != "" {
+			title = strings.NewReplacer("/", "-", "\\", "-").Replace(title)
+			return label + " - " + title + ext
+		}
+	}
+	return name
 }
 
 func isPreferredAnswerDoc(name string) bool {
@@ -1074,10 +1085,7 @@ func (h *Handler) KoreksiTugas(c *echo.Context) error {
 	var rekapFile *files.UploadedPostinganFile
 	if finalJob.Artifact != nil && strings.TrimSpace(finalJob.Artifact.Availability) != "" {
 		if artifactBytes, err := h.downloadArtifact(ctx, finalJob.Artifact.Availability, actorID); err == nil {
-			fileName := strings.TrimSpace(finalJob.Artifact.Name)
-			if fileName == "" {
-				fileName = "rekap-koreksi-ai.xlsx"
-			}
+			fileName := artifactName(finalJob.Artifact.Name, "rekap-koreksi-ai.xlsx", "Hasil Koreksi", postRow.Judul)
 			if saved, err := files.SaveUploadedBytes(fileName, path.Ext(fileName), artifactBytes); err == nil {
 				rekapFile = &saved
 			}
@@ -1487,10 +1495,7 @@ func (h *Handler) runAssessmentCheck(
 	var rekapFile *files.UploadedPostinganFile
 	if finalJob.Artifact != nil && strings.TrimSpace(finalJob.Artifact.Availability) != "" {
 		if artifactBytes, err := h.downloadArtifact(ctx, finalJob.Artifact.Availability, actorID); err == nil {
-			fileName := strings.TrimSpace(finalJob.Artifact.Name)
-			if fileName == "" {
-				fileName = defaultFileName
-			}
+			fileName := artifactName(finalJob.Artifact.Name, defaultFileName, "Laporan", ac.postRow.Judul)
 			if saved, err := files.SaveUploadedBytes(fileName, path.Ext(fileName), artifactBytes); err == nil {
 				rekapFile = &saved
 			}
@@ -1709,10 +1714,7 @@ func (h *Handler) RingkasDokumen(c *echo.Context) error {
 			log.Println("ai download summarize artifact error:", err)
 			return echo.NewHTTPError(http.StatusBadGateway, "Gagal mengunduh file ringkasan AI")
 		}
-		fileName := strings.TrimSpace(finalJob.Artifact.Name)
-		if fileName == "" {
-			fileName = "ringkasan-dokumen-ai.pdf"
-		}
+		fileName := artifactName(finalJob.Artifact.Name, "ringkasan-dokumen-ai.pdf", "Ringkasan", judul)
 		saved, err := files.SaveUploadedBytes(fileName, path.Ext(fileName), artifactBytes)
 		if err != nil {
 			log.Println("ai save summarize artifact error:", err)
@@ -1731,8 +1733,8 @@ func (h *Handler) RingkasDokumen(c *echo.Context) error {
 
 // OpsUsage godoc
 //
-//	@Summary		Status Pemakaian Token & Kuota AI (Admin)
-//	@Description	Mengambil informasi sisa anggaran token berbayar dan kuota model gratis dari ai.pathclass.app /v1/ops/usage (khusus admin)
+//	@Summary		Status Pemakaian Token & Kuota AI Pribadi
+//	@Description	Mengambil informasi sisa anggaran token berbayar dan kuota model gratis dari ai.pathclass.app /v1/ops/usage (detail operasional khusus admin, persentase pribadi untuk pengguna lain)
 //	@Tags			AI
 //	@Produce		json
 //	@Success		200					{object}	map[string]any
@@ -1742,9 +1744,6 @@ func (h *Handler) OpsUsage(c *echo.Context) error {
 	claims, err := utils.GetClaims(c)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "Tidak dapat mengakses data klaim")
-	}
-	if !claims.IsAdmin() {
-		return echo.NewHTTPError(http.StatusForbidden, "Hanya admin yang dapat melihat pemakaian token AI")
 	}
 
 	apiKey := h.effectiveAPIKey()
@@ -1762,7 +1761,9 @@ func (h *Handler) OpsUsage(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Gagal membuat permintaan status AI")
 	}
 	httpReq.Header.Set("X-API-Key", apiKey)
-	httpReq.Header.Set("X-Actor-Id", actorIDForClaims(claims))
+	if !claims.IsAdmin() {
+		httpReq.Header.Set("X-Actor-Id", actorIDForClaims(claims))
+	}
 
 	resp, err := h.httpClient.Do(httpReq)
 	if err != nil {
@@ -1783,5 +1784,14 @@ func (h *Handler) OpsUsage(c *echo.Context) error {
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return echo.NewHTTPError(http.StatusBadGateway, "Respons pemakaian token AI tidak valid")
 	}
-	return c.JSON(http.StatusOK, parsed)
+	if claims.IsAdmin() {
+		return c.JSON(http.StatusOK, map[string]any{"free_quota": parsed["free_quota"]})
+	}
+	budget, _ := parsed["budget"].(map[string]any)
+	limit, _ := budget["limit"].(float64)
+	remaining, ok := budget["remaining"].(float64)
+	if !ok || limit <= 0 || remaining < 0 || remaining > limit {
+		return echo.NewHTTPError(http.StatusBadGateway, "Anggaran token AI tidak valid")
+	}
+	return c.JSON(http.StatusOK, map[string]any{"remaining_percent": remaining * 100 / limit})
 }

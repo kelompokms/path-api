@@ -7,9 +7,11 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path-api/internal/utils"
 	"path/filepath"
@@ -137,14 +139,39 @@ func TestUploadPostinganFiles(t *testing.T) {
 	require.Len(t, resp.Files, 2)
 
 	for _, f := range resp.Files {
-		assert.Regexp(t, `^/uploads/\d{4}/\d{2}/\d{2}/[a-f0-9]{32}\.[a-z0-9]+$`, f.Path)
-		assert.NotEmpty(t, f.Nama)
+		assert.Regexp(t, `^/uploads/\d{4}/\d{2}/\d{2}/[a-f0-9]{32}_.+\.[a-z0-9]+$`, f.Path)
+		assert.Equal(t, f.Nama, DisplayName(filepath.Base(f.Path)))
 		assert.Greater(t, f.Ukuran, int64(0))
 
 		rel := strings.TrimPrefix(f.Path, "/uploads/")
 		_, statErr := os.Stat(filepath.Join(UploadRoot, filepath.FromSlash(rel)))
 		assert.NoError(t, statErr)
 	}
+}
+
+func TestAttachmentDownloadName(t *testing.T) {
+	oldRoot := UploadRoot
+	UploadRoot = t.TempDir()
+	defer func() { UploadRoot = oldRoot }()
+
+	e := echo.New()
+	e.Static("/uploads", UploadRoot, UploadDisposition)
+	const name = "Materi Algoritma – Bab 1.pdf"
+	first, err := SaveUploadedBytes(name, "pdf", []byte("first"))
+	require.NoError(t, err)
+	second, err := SaveUploadedBytes(name, "pdf", []byte("second"))
+	require.NoError(t, err)
+	assert.NotEqual(t, first.Path, second.Path)
+
+	rec := httptest.NewRecorder()
+	uri := url.URL{Path: first.Path}
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, uri.String(), nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "first", rec.Body.String())
+	disposition, params, err := mime.ParseMediaType(rec.Header().Get("Content-Disposition"))
+	require.NoError(t, err)
+	assert.Equal(t, "inline", disposition)
+	assert.Equal(t, name, params["filename"])
 }
 
 func TestUploadPostinganFilesTooMany(t *testing.T) {

@@ -86,7 +86,7 @@ func main() {
 	aiHandler := ai.New(q)
 	aiHandler.Routes(protected)
 
-	e.Static("/uploads", files.UploadRoot)
+	e.Static("/uploads", files.UploadRoot, files.UploadDisposition)
 
 	port := utils.GetPort()
 	err = e.Start(port)
