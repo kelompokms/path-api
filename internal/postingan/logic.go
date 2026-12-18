@@ -24,8 +24,8 @@ const (
 )
 
 // uploadPathPattern matches the paths produced by files.SavePostinganFiles:
-// /uploads/YYYY/MM/DD/<32 hex chars>.<ext>
-var uploadPathPattern = regexp.MustCompile(`^uploads/\d{4}/\d{2}/\d{2}/[a-f0-9]{32}\.[a-z0-9]+$`)
+// /uploads/YYYY/MM/DD/<32 hex chars>[_<name>].<ext>
+var uploadPathPattern = regexp.MustCompile(`^uploads/\d{4}/\d{2}/\d{2}/[a-f0-9]{32}(_[^/\\<>:"|?*#%\x00-\x1f]{1,140})?\.[a-z0-9]+$`)
 
 func toPostinganResponse(
 	id int32,
@@ -146,6 +146,7 @@ func (h *Handler) Create(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Gagal membuat postingan")
 	}
 
+	notifyClass(req.KodeKelas, 0, 0)
 	return c.JSON(http.StatusCreated, toPostinganResponse(
 		post.ID,
 		post.Judul,
@@ -314,6 +315,7 @@ func (h *Handler) Edit(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Gagal memperbarui postingan")
 	}
 
+	notifyClass(req.KodeKelas, 0, 0)
 	return c.JSON(http.StatusOK, toPostinganResponse(
 		updatedPost.ID,
 		updatedPost.Judul,
@@ -405,6 +407,7 @@ func (h *Handler) Delete(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "Postingan tidak ditemukan")
 	}
 
+	notifyClass(req.KodeKelas, 0, 0)
 	return c.JSON(http.StatusOK, utils.HTTPResponse{Message: "Postingan berhasil dihapus"})
 }
 
@@ -665,6 +668,7 @@ func (h *Handler) NilaiPengumpulan(c *echo.Context) error {
 				log.Println(err)
 				return echo.NewHTTPError(http.StatusInternalServerError, "Gagal menyimpan nilai pengumpulan tugas")
 			}
+			notifyClass(req.KodeKelas, req.PostinganID, item.PenggunaID)
 			continue
 		}
 
@@ -675,6 +679,7 @@ func (h *Handler) NilaiPengumpulan(c *echo.Context) error {
 			log.Println(err)
 			return echo.NewHTTPError(http.StatusInternalServerError, "Gagal memperbarui nilai pengumpulan tugas")
 		}
+		notifyClass(req.KodeKelas, req.PostinganID, item.PenggunaID)
 	}
 
 	rows, err := h.db.ListPengumpulanTugas(ctx, req.PostinganID)
@@ -791,6 +796,7 @@ func (h *Handler) SubmitPengumpulan(c *echo.Context) error {
 			log.Println(err)
 			return echo.NewHTTPError(http.StatusInternalServerError, "Gagal mengumpulkan tugas")
 		}
+		notifyClass(req.KodeKelas, req.PostinganID, userID)
 		return c.JSON(http.StatusCreated, toPengumpulanResponse(created))
 	}
 
@@ -803,6 +809,7 @@ func (h *Handler) SubmitPengumpulan(c *echo.Context) error {
 		log.Println(err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "Gagal memperbarui pengumpulan tugas")
 	}
+	notifyClass(req.KodeKelas, req.PostinganID, userID)
 	return c.JSON(http.StatusOK, toPengumpulanResponse(updated))
 }
 
@@ -841,7 +848,17 @@ func (h *Handler) TarikPengumpulan(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Gagal menarik pengumpulan tugas")
 	}
 	if len(deleted) == 0 {
-		return echo.NewHTTPError(http.StatusNotFound, "Pengumpulan tugas tidak ditemukan")
+		_, err := h.db.GetPengumpulanTugas(c.Request().Context(), db.GetPengumpulanTugasParams{
+			PostinganID: req.PostinganID,
+			PenggunaID:  userID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return echo.NewHTTPError(http.StatusNotFound, "Pengumpulan tugas tidak ditemukan")
+		}
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "Gagal memeriksa pengumpulan tugas")
+		}
+		return echo.NewHTTPError(http.StatusConflict, "Pengumpulan sudah dinilai atau melewati tenggat dan tidak dapat ditarik")
 	}
 
 	latest := deleted[0]
@@ -855,6 +872,7 @@ func (h *Handler) TarikPengumpulan(c *echo.Context) error {
 		lampiran = []string{}
 	}
 
+	notifyClass(req.KodeKelas, req.PostinganID, userID)
 	return c.JSON(http.StatusOK, TarikPengumpulanResponse{
 		Message:  "Pengumpulan tugas berhasil ditarik",
 		Lampiran: lampiran,
@@ -901,7 +919,7 @@ func normalizeLampiran(lampiran []string) ([]string, error) {
 // paths with the shape produced by the upload endpoint.
 func normalizeUploadPath(item string) (string, bool) {
 	p := strings.TrimPrefix(item, "/")
-	if !uploadPathPattern.MatchString(p) {
+	if strings.Contains(p, "..") || !uploadPathPattern.MatchString(p) {
 		return "", false
 	}
 	return "/" + p, true
