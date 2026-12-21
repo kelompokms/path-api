@@ -46,6 +46,7 @@ type ListGuruResponse struct {
 }
 
 type AdminPenggunaItem struct {
+	PasswordDiubah string   `json:"password_diubah,omitempty"`
 	ID             int32    `json:"id" example:"2"`
 	Nama           string   `json:"nama" example:"Eko Kusnandar"`
 	Email          string   `json:"email" example:"eko@example.com"`

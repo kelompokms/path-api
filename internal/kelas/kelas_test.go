@@ -38,7 +38,7 @@ func setAuthContextWithRole(c *echo.Context, userID int32, role string) {
 	c.Set("user", token)
 }
 
-var kelasColumns = []string{"id", "nama", "tingkat", "deskripsi", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu"}
+var kelasColumns = []string{"id", "nama", "tingkat", "deskripsi", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu", "diarsipkan"}
 var listKelasColumns = []string{"id", "nama", "deskripsi", "tingkat", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu", "guru", "nama_pengampu"}
 var anggotaColumns = []string{"pengguna_id", "nama", "email", "profile_picture", "guru", "dibuat"}
 
@@ -65,7 +65,7 @@ func TestListKelas(t *testing.T) {
 			AddRow(int32(1), "Matematika", "Kelas matematika", int16(10), "2026/2027", "ABC123", now, pgtype.Int4{Int32: 2, Valid: true}, false, "Pak Budi").
 			AddRow(int32(2), "Fisika", "Kelas fisika", int16(11), "2026/2027", "DEF456", now, pgtype.Int4{Int32: 1, Valid: true}, true, "Pak Eko")
 
-		mockPool.ExpectQuery("SELECT").WithArgs(int32(1)).WillReturnRows(rows)
+		mockPool.ExpectQuery("SELECT").WithArgs(int32(1), false).WillReturnRows(rows)
 
 		err := h.List(c)
 		assert.NoError(t, err)
@@ -91,7 +91,7 @@ func TestListKelas(t *testing.T) {
 			AddRow(int32(1), "Matematika", "Kelas matematika", int16(10), "2026/2027", "ABC123", now, pgtype.Int4{Int32: 2, Valid: true}, false, "Pak Budi").
 			AddRow(int32(2), "Fisika", "Kelas fisika", int16(11), "2026/2027", "DEF456", now, pgtype.Int4{Int32: 1, Valid: true}, true, "Pak Eko")
 
-		mockPool.ExpectQuery("SELECT").WithArgs(int32(1)).WillReturnRows(rows)
+		mockPool.ExpectQuery("SELECT").WithArgs(int32(1), false).WillReturnRows(rows)
 
 		err := h.List(c)
 		assert.NoError(t, err)
@@ -116,7 +116,7 @@ func TestListKelas(t *testing.T) {
 			AddRow(int32(1), "Matematika", "Kelas matematika", int16(10), "2026/2027", "ABC123", now, pgtype.Int4{Int32: 2, Valid: true}, false, "Pak Budi").
 			AddRow(int32(2), "Fisika", "Kelas fisika", int16(11), "2026/2027", "DEF456", now, pgtype.Int4{Int32: 1, Valid: true}, true, "Pak Eko")
 
-		mockPool.ExpectQuery("SELECT").WithArgs(int32(1)).WillReturnRows(rows)
+		mockPool.ExpectQuery("SELECT").WithArgs(int32(1), false).WillReturnRows(rows)
 
 		err := h.List(c)
 		assert.NoError(t, err)
@@ -137,7 +137,7 @@ func TestListKelas(t *testing.T) {
 		setAuthContext(c, 1, false)
 
 		rows := pgxmock.NewRows(listKelasColumns)
-		mockPool.ExpectQuery("SELECT").WithArgs(int32(1)).WillReturnRows(rows)
+		mockPool.ExpectQuery("SELECT").WithArgs(int32(1), false).WillReturnRows(rows)
 
 		err := h.List(c)
 		assert.NoError(t, err)
@@ -177,7 +177,7 @@ func TestListKelas(t *testing.T) {
 		c := e.NewContext(req, rec)
 		setAuthContext(c, 1, false)
 
-		mockPool.ExpectQuery("SELECT").WithArgs(int32(1)).WillReturnError(errors.New("db error"))
+		mockPool.ExpectQuery("SELECT").WithArgs(int32(1), false).WillReturnError(errors.New("db error"))
 
 		err := h.List(c)
 		assert.Error(t, err)
@@ -209,7 +209,7 @@ func TestGetKelas(t *testing.T) {
 
 		now := pgtype.Timestamp{Time: time.Now(), Valid: true}
 		rows := pgxmock.NewRows(kelasColumns).
-			AddRow(int32(1), "Matematika", int16(10), "Deskripsi kelas", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true})
+			AddRow(int32(1), "Matematika", int16(10), "Deskripsi kelas", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}, false)
 
 		mockPool.ExpectQuery("SELECT").WithArgs("ABC123").WillReturnRows(rows)
 
@@ -230,7 +230,7 @@ func TestGetKelas(t *testing.T) {
 
 		now := pgtype.Timestamp{Time: time.Now(), Valid: true}
 		rows := pgxmock.NewRows(kelasColumns).
-			AddRow(int32(1), "Matematika", int16(10), "Deskripsi kelas", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true})
+			AddRow(int32(1), "Matematika", int16(10), "Deskripsi kelas", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}, false)
 
 		mockPool.ExpectQuery("SELECT").WithArgs("ABC123").WillReturnRows(rows)
 		mockPool.ExpectQuery("SELECT COALESCE").WithArgs(int32(1), int32(1)).WillReturnRows(
@@ -288,9 +288,9 @@ func TestListAnggotaKelas(t *testing.T) {
 
 		now := pgtype.Timestamp{Time: time.Now(), Valid: true}
 
-		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu FROM kelas").WithArgs("ABC123").WillReturnRows(
+		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan FROM kelas").WithArgs("ABC123").WillReturnRows(
 			pgxmock.NewRows(kelasColumns).
-				AddRow(int32(1), "Matematika", int16(10), "Desc", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}),
+				AddRow(int32(1), "Matematika", int16(10), "Desc", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}, false),
 		)
 		mockPool.ExpectQuery("SELECT EXISTS").WithArgs("ABC123", int32(2)).WillReturnRows(
 			pgxmock.NewRows([]string{"is_anggota"}).AddRow(true),
@@ -329,9 +329,9 @@ func TestListAnggotaKelas(t *testing.T) {
 		setAuthContext(c, 99, false)
 
 		now := pgtype.Timestamp{Time: time.Now(), Valid: true}
-		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu FROM kelas").WithArgs("ABC123").WillReturnRows(
+		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan FROM kelas").WithArgs("ABC123").WillReturnRows(
 			pgxmock.NewRows(kelasColumns).
-				AddRow(int32(1), "Matematika", int16(10), "Desc", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}),
+				AddRow(int32(1), "Matematika", int16(10), "Desc", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}, false),
 		)
 		mockPool.ExpectQuery("SELECT EXISTS").WithArgs("ABC123", int32(99)).WillReturnRows(
 			pgxmock.NewRows([]string{"is_anggota"}).AddRow(false),
@@ -354,7 +354,7 @@ func TestListAnggotaKelas(t *testing.T) {
 		})
 		setAuthContext(c, 2, false)
 
-		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu FROM kelas").WithArgs("MISSING").WillReturnError(pgx.ErrNoRows)
+		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan FROM kelas").WithArgs("MISSING").WillReturnError(pgx.ErrNoRows)
 
 		err := h.ListAnggota(c)
 		assert.Error(t, err)
@@ -654,7 +654,7 @@ func TestUpdateKelas(t *testing.T) {
 			pgtype.Text{String: deskripsi, Valid: true},
 		).WillReturnRows(
 			pgxmock.NewRows(kelasColumns).
-				AddRow(int32(10), nama, int16(10), deskripsi, "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}),
+				AddRow(int32(10), nama, int16(10), deskripsi, "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}, false),
 		)
 
 		err := h.Update(c)
@@ -930,7 +930,7 @@ func TestKelasDibuatUsesGMT7(t *testing.T) {
 	c := e.NewContext(req, rec)
 	setAuthContext(c, 1, false)
 
-	mockPool.ExpectQuery("SELECT").WithArgs(int32(1)).WillReturnRows(
+	mockPool.ExpectQuery("SELECT").WithArgs(int32(1), false).WillReturnRows(
 		pgxmock.NewRows(listKelasColumns).
 			AddRow(int32(1), "Matematika", "Kelas matematika", int16(10), "2026/2027", "ABC123", pgtype.Timestamp{Time: utcTime, Valid: true}, pgtype.Int4{}, false, ""),
 	)
@@ -945,7 +945,7 @@ func TestKelasDibuatUsesGMT7(t *testing.T) {
 	getCtx.SetPathValues(echo.PathValues{{Name: "kode_kelas", Value: "ABC123"}})
 	mockPool.ExpectQuery("SELECT").WithArgs("ABC123").WillReturnRows(
 		pgxmock.NewRows(kelasColumns).
-			AddRow(int32(1), "Matematika", int16(10), "Deskripsi", "2026/2027", "ABC123", pgtype.Timestamp{Time: utcTime, Valid: true}, pgtype.Int4{}),
+			AddRow(int32(1), "Matematika", int16(10), "Deskripsi", "2026/2027", "ABC123", pgtype.Timestamp{Time: utcTime, Valid: true}, pgtype.Int4{}, false),
 	)
 
 	require.NoError(t, h.Get(getCtx))
@@ -974,10 +974,10 @@ func TestDemoteGuru(t *testing.T) {
 		})
 		setAuthContext(c, 1, false)
 
-		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu FROM kelas").
+		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan FROM kelas").
 			WithArgs("ABC123").
 			WillReturnRows(pgxmock.NewRows(kelasColumns).
-				AddRow(int32(10), "Matematika", int16(10), "Desc", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}))
+				AddRow(int32(10), "Matematika", int16(10), "Desc", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}, false))
 		mockPool.ExpectQuery("SELECT").
 			WithArgs("ABC123").
 			WillReturnRows(pgxmock.NewRows(anggotaColumns).
@@ -1003,10 +1003,10 @@ func TestDemoteGuru(t *testing.T) {
 		})
 		setAuthContext(c, 2, false)
 
-		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu FROM kelas").
+		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan FROM kelas").
 			WithArgs("ABC123").
 			WillReturnRows(pgxmock.NewRows(kelasColumns).
-				AddRow(int32(10), "Matematika", int16(10), "Desc", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}))
+				AddRow(int32(10), "Matematika", int16(10), "Desc", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}, false))
 		mockPool.ExpectQuery("SELECT").
 			WithArgs("ABC123").
 			WillReturnRows(pgxmock.NewRows(anggotaColumns).
@@ -1032,10 +1032,10 @@ func TestDemoteGuru(t *testing.T) {
 		})
 		setAuthContext(c, 99, true)
 
-		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu FROM kelas").
+		mockPool.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan FROM kelas").
 			WithArgs("ABC123").
 			WillReturnRows(pgxmock.NewRows(kelasColumns).
-				AddRow(int32(10), "Matematika", int16(10), "Desc", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}))
+				AddRow(int32(10), "Matematika", int16(10), "Desc", "2026/2027", "ABC123", now, pgtype.Int4{Int32: 1, Valid: true}, false))
 		mockPool.ExpectQuery("SELECT").
 			WithArgs("ABC123").
 			WillReturnRows(pgxmock.NewRows(anggotaColumns).

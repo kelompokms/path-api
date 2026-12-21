@@ -34,6 +34,7 @@ type UpdateKelasPayload struct {
 }
 
 type ListKelasResponse struct {
+	Diarsipkan   bool      `json:"diarsipkan"`
 	ID           int32     `json:"id" example:"2"`
 	Nama         string    `json:"nama" example:"X PPLG 1"`
 	Deskripsi    string    `json:"deskripsi" example:"Belajar algoritma dan struktur data"`
@@ -47,6 +48,7 @@ type ListKelasResponse struct {
 }
 
 type DetailKelasResponse struct {
+	Diarsipkan   bool        `json:"diarsipkan"`
 	ID           int32       `json:"id"`
 	Nama         string      `json:"nama"`
 	Deskripsi    string      `json:"deskripsi"`

@@ -8,6 +8,9 @@ INSERT INTO anggota_kelas (pengguna_id, kelas_id, guru)
 SELECT pengampu, id, TRUE FROM new_kelas
 WHERE pengampu IS NOT NULL;
 
+-- name: SetArsipKelas :execrows
+UPDATE kelas SET diarsipkan = $2 WHERE kode_kelas = $1;
+
 -- name: ListKelas :many
 SELECT
     k.id,
@@ -25,24 +28,31 @@ JOIN pengguna caller ON caller.id = sqlc.arg(pengguna_id)::integer AND caller.ak
 LEFT JOIN pengguna pengampu_user ON pengampu_user.id = k.pengampu AND pengampu_user.aktif = TRUE
 LEFT JOIN anggota_kelas ak
     ON ak.kelas_id = k.id AND ak.pengguna_id = sqlc.arg(pengguna_id)::integer
-WHERE ak.pengguna_id = sqlc.arg(pengguna_id)::integer OR k.pengampu = sqlc.arg(pengguna_id)::integer
+WHERE k.diarsipkan = sqlc.arg(diarsipkan)::boolean
+  AND (ak.pengguna_id = sqlc.arg(pengguna_id)::integer OR k.pengampu = sqlc.arg(pengguna_id)::integer)
 GROUP BY k.id, pengampu_user.id, pengampu_user.nama
 ORDER BY k.dibuat DESC, k.id DESC;
 
 -- name: ListKelasDiampu :many
 SELECT k.* FROM kelas k
 JOIN pengguna p ON p.id = k.pengampu AND p.aktif = TRUE
-WHERE k.pengampu = $1;
+WHERE k.pengampu = $1 AND NOT k.diarsipkan;
 
 -- name: GetKelas :one
+SELECT * FROM kelas WHERE NOT diarsipkan AND kode_kelas = $1;
+
+-- name: GetKelasBaca :one
 SELECT * FROM kelas WHERE kode_kelas = $1;
+
+-- name: GetKelasIDBaca :one
+SELECT id FROM kelas WHERE kode_kelas = $1;
 
 -- name: UpdateKelas :one
 UPDATE kelas
 SET
     nama = COALESCE(sqlc.narg(nama), nama),
     deskripsi = COALESCE(sqlc.narg(deskripsi), deskripsi)
-WHERE kode_kelas = $1
+WHERE NOT diarsipkan AND kode_kelas = $1
 RETURNING *;
 
 -- name: JoinKelas :exec
@@ -50,13 +60,13 @@ INSERT INTO anggota_kelas (pengguna_id, kelas_id, guru)
 VALUES ($1, $2, $3);
 
 -- name: GetKelasID :one
-SELECT id FROM kelas WHERE kode_kelas = $1;
+SELECT id FROM kelas WHERE NOT diarsipkan AND kode_kelas = $1;
 
 -- name: UpdateRoleKelas :exec
 UPDATE anggota_kelas
 SET guru = $3
 WHERE pengguna_id = $1
-AND kelas_id = (SELECT id FROM kelas WHERE kode_kelas = $2 LIMIT 1);
+AND kelas_id = (SELECT id FROM kelas WHERE NOT diarsipkan AND kode_kelas = $2 LIMIT 1);
 
 -- name: ListAnggotaKelas :many
 SELECT
@@ -118,17 +128,17 @@ SELECT 1 FROM (
     SELECT 1 FROM anggota_kelas ak
     JOIN kelas k ON k.id = ak.kelas_id
     JOIN pengguna p ON p.id = ak.pengguna_id
-    WHERE ak.pengguna_id = $1 AND k.kode_kelas = $2 AND p.aktif = TRUE
+    WHERE ak.pengguna_id = $1 AND NOT k.diarsipkan AND k.kode_kelas = $2 AND p.aktif = TRUE
     UNION ALL
     SELECT 1 FROM kelas k2
     JOIN pengguna p2 ON p2.id = k2.pengampu
-    WHERE k2.pengampu = $1 AND k2.kode_kelas = $2 AND p2.aktif = TRUE
+    WHERE k2.pengampu = $1 AND NOT k2.diarsipkan AND k2.kode_kelas = $2 AND p2.aktif = TRUE
 ) AS membership
 LIMIT 1;
 
--- name: LeaveKelas :exec
+-- name: LeaveKelas :execrows
 DELETE FROM anggota_kelas
-WHERE pengguna_id = $1 AND kelas_id = (SELECT id FROM kelas WHERE kode_kelas = $2 LIMIT 1);
+WHERE pengguna_id = $1 AND kelas_id = (SELECT id FROM kelas WHERE NOT diarsipkan AND kode_kelas = $2 LIMIT 1);
 
 -- name: ListAllKelas :many
 SELECT
@@ -146,10 +156,11 @@ LEFT JOIN pengguna p ON p.id = k.pengampu AND p.aktif = TRUE
 WHERE (sqlc.narg(tahun_ajaran)::text IS NULL OR LOWER(k.tahun_ajaran) = LOWER(sqlc.narg(tahun_ajaran)::text))
   AND (sqlc.narg(tingkat)::smallint IS NULL OR k.tingkat = sqlc.narg(tingkat)::smallint)
   AND (sqlc.narg(nama)::text IS NULL OR k.nama ILIKE '%' || sqlc.narg(nama)::text || '%')
+  AND k.diarsipkan = sqlc.arg(diarsipkan)::boolean
 ORDER BY k.tahun_ajaran DESC, k.tingkat ASC, k.nama ASC;
 
 -- name: UpdatePengampuKelas :one
 UPDATE kelas
 SET pengampu = $2
-WHERE kode_kelas = $1
+WHERE NOT diarsipkan AND kode_kelas = $1
 RETURNING *;

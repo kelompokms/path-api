@@ -30,6 +30,43 @@ func setAuthContext(c *echo.Context, userID int32, admin bool) {
 	c.Set("user", token)
 }
 
+func TestSetArsipKelas(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		arsip  string
+		admin  bool
+		rows   int64
+		status int
+	}{
+		{"archive", "true", true, 1, http.StatusNoContent},
+		{"restore", "false", true, 1, http.StatusNoContent},
+		{"invalid", "", true, 0, http.StatusBadRequest},
+		{"not found", "true", true, 0, http.StatusNotFound},
+		{"non-admin", "true", false, 0, http.StatusForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pool, err := pgxmock.NewPool()
+			require.NoError(t, err)
+			defer pool.Close()
+			c := echo.New().NewContext(httptest.NewRequest(http.MethodPatch, "/admin/kelas/PPLG10/arsip?arsip="+tt.arsip, nil), httptest.NewRecorder())
+			c.SetPathValues(echo.PathValues{{Name: "kode_kelas", Value: "PPLG10"}})
+			setAuthContext(c, 1, tt.admin)
+			if tt.admin && tt.arsip != "" {
+				pool.ExpectExec("UPDATE kelas SET diarsipkan").WithArgs("PPLG10", tt.arsip == "true").WillReturnResult(pgxmock.NewResult("UPDATE", tt.rows))
+			}
+			err = New(db.New(pool)).SetArsipKelas(c)
+			if tt.status == http.StatusNoContent {
+				require.NoError(t, err)
+			} else {
+				var httpErr *echo.HTTPError
+				require.ErrorAs(t, err, &httpErr)
+				assert.Equal(t, tt.status, httpErr.Code)
+			}
+			require.NoError(t, pool.ExpectationsWereMet())
+		})
+	}
+}
+
 func TestListAdmin(t *testing.T) {
 	mockPool, err := pgxmock.NewPool()
 	require.NoError(t, err)
@@ -333,10 +370,10 @@ func TestListPenggunaAdmin(t *testing.T) {
 		c := e.NewContext(req, rec)
 		setAuthContext(c, 1, true)
 
-		guruRows := pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "kelas"}).
-			AddRow(int32(2), "Eko Kusnandar", "eko@example.com", "08123", "", []string{"Pemrograman Web"})
-		muridRows := pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "kelas"}).
-			AddRow(int32(3), "Aji Sasongko", "aji@example.com", "", "", []string{"X PPLG 1"})
+		guruRows := pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "kelas", "password_diubah"}).
+			AddRow(int32(2), "Eko Kusnandar", "eko@example.com", "08123", "", []string{"Pemrograman Web"}, "2026-01-01T00:00:00Z")
+		muridRows := pgxmock.NewRows([]string{"id", "nama", "email", "phone", "profile_picture", "kelas", "password_diubah"}).
+			AddRow(int32(3), "Aji Sasongko", "aji@example.com", "", "", []string{"X PPLG 1"}, "")
 
 		mockPool.ExpectQuery("FROM pengguna p").WillReturnRows(guruRows)
 		mockPool.ExpectQuery("FROM pengguna p").WillReturnRows(muridRows)
@@ -396,6 +433,7 @@ func TestListKelasAdmin(t *testing.T) {
 				pgtype.Text{String: "2026/2027", Valid: true},
 				pgtype.Int2{Int16: 10, Valid: true},
 				pgtype.Text{String: "PPLG", Valid: true},
+				false,
 			).
 			WillReturnRows(rows)
 
@@ -712,8 +750,8 @@ func TestUpdatePengampuKelasAdmin(t *testing.T) {
 		now := pgtype.Timestamp{Time: time.Now(), Valid: true}
 		mockPool.ExpectQuery("UPDATE kelas").
 			WithArgs("PPLG10", pgtype.Int4{Int32: 2, Valid: true}).
-			WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "tingkat", "deskripsi", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu"}).
-				AddRow(int32(10), "X PPLG 1", int16(10), "Desc", "2026/2027", "PPLG10", now, pgtype.Int4{Int32: 2, Valid: true}))
+			WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "tingkat", "deskripsi", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu", "diarsipkan"}).
+				AddRow(int32(10), "X PPLG 1", int16(10), "Desc", "2026/2027", "PPLG10", now, pgtype.Int4{Int32: 2, Valid: true}, false))
 
 		err := h.UpdatePengampuKelas(c)
 		require.NoError(t, err)
@@ -759,8 +797,8 @@ func TestUpdatePengampuKelasAdmin(t *testing.T) {
 		now := pgtype.Timestamp{Time: time.Now(), Valid: true}
 		mockPool.ExpectQuery("UPDATE kelas").
 			WithArgs("PPLG10", pgtype.Int4{Valid: false}).
-			WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "tingkat", "deskripsi", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu"}).
-				AddRow(int32(10), "X PPLG 1", int16(10), "Desc", "2026/2027", "PPLG10", now, pgtype.Int4{Valid: false}))
+			WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "tingkat", "deskripsi", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu", "diarsipkan"}).
+				AddRow(int32(10), "X PPLG 1", int16(10), "Desc", "2026/2027", "PPLG10", now, pgtype.Int4{Valid: false}, false))
 
 		err := h.UpdatePengampuKelas(c)
 		require.NoError(t, err)

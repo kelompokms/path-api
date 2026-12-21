@@ -66,7 +66,11 @@ func (h *Handler) authorizeGuruKelas(c *echo.Context, kodeKelas, forbiddenMsg st
 		return 0, 0, echo.NewHTTPError(http.StatusUnauthorized, "Tidak dapat mengakses data klaim")
 	}
 
-	kelasID, err := h.db.GetKelasID(c.Request().Context(), kodeKelas)
+	getKelasID := h.db.GetKelasID
+	if c.Request().Method == http.MethodGet {
+		getKelasID = h.db.GetKelasIDBaca
+	}
+	kelasID, err := getKelasID(c.Request().Context(), kodeKelas)
 	if err != nil {
 		log.Println(err)
 		return 0, 0, echo.NewHTTPError(http.StatusNotFound, "Kelas tidak ditemukan")
@@ -189,7 +193,7 @@ func (h *Handler) List(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	kelasID, err := h.db.GetKelasID(ctx, req.KodeKelas)
+	kelasID, err := h.db.GetKelasIDBaca(ctx, req.KodeKelas)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return echo.NewHTTPError(http.StatusNotFound, "Kelas tidak ditemukan")
@@ -518,7 +522,11 @@ func (h *Handler) authorizeMuridTugas(c *echo.Context, kodeKelas string, posting
 		return 0, db.Postingan{}, echo.NewHTTPError(http.StatusUnauthorized, "Tidak dapat mengakses data klaim")
 	}
 
-	kelasID, err := h.db.GetKelasID(ctx, kodeKelas)
+	getKelasID := h.db.GetKelasID
+	if c.Request().Method == http.MethodGet {
+		getKelasID = h.db.GetKelasIDBaca
+	}
+	kelasID, err := getKelasID(ctx, kodeKelas)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, db.Postingan{}, echo.NewHTTPError(http.StatusNotFound, "Kelas tidak ditemukan")

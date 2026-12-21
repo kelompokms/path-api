@@ -74,7 +74,7 @@ func (h *Handler) DashboardEvents(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "Sesi tidak valid")
 	}
-	classes, err := h.db.ListKelas(c.Request().Context(), claims.UserID)
+	classes, err := h.db.ListKelas(c.Request().Context(), db.ListKelasParams{PenggunaID: claims.UserID})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Gagal memeriksa daftar kelas")
 	}

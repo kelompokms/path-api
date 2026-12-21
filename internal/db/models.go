@@ -56,6 +56,7 @@ type Kela struct {
 	KodeKelas   string           `json:"kode_kelas"`
 	Dibuat      pgtype.Timestamp `json:"dibuat"`
 	Pengampu    pgtype.Int4      `json:"pengampu"`
+	Diarsipkan  bool             `json:"diarsipkan"`
 }
 
 type OauthAccount struct {
@@ -68,15 +69,16 @@ type OauthAccount struct {
 }
 
 type Pengguna struct {
-	ID             int32            `json:"id"`
-	Nama           string           `json:"nama"`
-	Email          string           `json:"email"`
-	Phone          pgtype.Text      `json:"phone"`
-	ProfilePicture pgtype.Text      `json:"profile_picture"`
-	Password       pgtype.Text      `json:"password"`
-	IDRolePengguna int32            `json:"id_role_pengguna"`
-	Aktif          bool             `json:"aktif"`
-	Dibuat         pgtype.Timestamp `json:"dibuat"`
+	ID             int32              `json:"id"`
+	Nama           string             `json:"nama"`
+	Email          string             `json:"email"`
+	Phone          pgtype.Text        `json:"phone"`
+	ProfilePicture pgtype.Text        `json:"profile_picture"`
+	Password       pgtype.Text        `json:"password"`
+	IDRolePengguna int32              `json:"id_role_pengguna"`
+	Aktif          bool               `json:"aktif"`
+	Dibuat         pgtype.Timestamp   `json:"dibuat"`
+	PasswordDiubah pgtype.Timestamptz `json:"password_diubah"`
 }
 
 type PengumpulanTuga struct {

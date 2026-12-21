@@ -17,7 +17,7 @@ SELECT
     pengguna.nama as nama_pengguna
 FROM anggota_kelas
 JOIN pengguna ON pengguna_id = pengguna.id
-JOIN kelas ON kelas_id = kelas.id
+JOIN kelas ON kelas_id = kelas.id AND NOT kelas.diarsipkan
 WHERE guru = TRUE AND pengguna.aktif = TRUE;
 
 -- name: ListAllGuru :many
@@ -27,11 +27,12 @@ SELECT
     p.email,
     COALESCE(p.phone, '')::text AS phone,
     COALESCE(p.profile_picture, '')::text AS profile_picture,
-    COALESCE(ARRAY_AGG(DISTINCT k.nama) FILTER (WHERE k.id IS NOT NULL), '{}')::text[] AS kelas
+    COALESCE(ARRAY_AGG(DISTINCT k.nama) FILTER (WHERE k.id IS NOT NULL), '{}')::text[] AS kelas,
+    COALESCE(to_char(p.password_diubah AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')::text AS password_diubah
 FROM pengguna p
 JOIN role_pengguna rp ON rp.id = p.id_role_pengguna
 LEFT JOIN anggota_kelas ak ON ak.pengguna_id = p.id AND ak.guru = TRUE
-LEFT JOIN kelas k ON k.pengampu = p.id OR k.id = ak.kelas_id
+LEFT JOIN kelas k ON NOT k.diarsipkan AND (k.pengampu = p.id OR k.id = ak.kelas_id)
 WHERE rp.nama = 'guru' AND p.aktif = TRUE
 GROUP BY p.id
 ORDER BY p.nama ASC;
@@ -43,11 +44,12 @@ SELECT
     p.email,
     COALESCE(p.phone, '')::text AS phone,
     COALESCE(p.profile_picture, '')::text AS profile_picture,
-    COALESCE(ARRAY_AGG(DISTINCT k.nama) FILTER (WHERE k.id IS NOT NULL), '{}')::text[] AS kelas
+    COALESCE(ARRAY_AGG(DISTINCT k.nama) FILTER (WHERE k.id IS NOT NULL), '{}')::text[] AS kelas,
+    COALESCE(to_char(p.password_diubah AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')::text AS password_diubah
 FROM pengguna p
 JOIN role_pengguna rp ON rp.id = p.id_role_pengguna
 LEFT JOIN anggota_kelas ak ON ak.pengguna_id = p.id
-LEFT JOIN kelas k ON k.id = ak.kelas_id
+LEFT JOIN kelas k ON k.id = ak.kelas_id AND NOT k.diarsipkan
 WHERE rp.nama = 'murid' AND p.aktif = TRUE
 GROUP BY p.id
 ORDER BY p.nama ASC;
@@ -83,7 +85,7 @@ WHERE pengguna.id = sqlc.arg(id)
   AND rp.nama = sqlc.arg(role)::text;
 
 -- name: UpdatePasswordPengguna :exec
-UPDATE pengguna SET password = $2 WHERE id = $1 AND aktif = TRUE;
+UPDATE pengguna SET password = $2, password_diubah = CURRENT_TIMESTAMP WHERE id = $1 AND aktif = TRUE;
 
 -- name: UpdateEmailPengguna :one
 UPDATE pengguna SET email = $2 WHERE id = $1 AND aktif = TRUE RETURNING id, nama, email, phone, profile_picture;
