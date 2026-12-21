@@ -122,7 +122,7 @@ func (q *Queries) DeletePengumpulanByPostinganID(ctx context.Context, postinganI
 
 const deletePengumpulanTugas = `-- name: DeletePengumpulanTugas :many
 DELETE FROM pengumpulan_tugas
-WHERE postingan_id = $1 AND pengguna_id = $2
+WHERE pengumpulan_tugas.postingan_id = $1 AND pengumpulan_tugas.pengguna_id = $2
   AND nilai IS NULL
   AND EXISTS (
     SELECT 1 FROM postingan p
