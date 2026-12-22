@@ -151,6 +151,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "Tampilkan kelas yang diarsipkan",
+                        "name": "arsip",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Filter nama kelas",
                         "name": "nama",
@@ -299,6 +305,47 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/utils.HTTPResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/kelas/{kode_kelas}/arsip": {
+            "patch": {
+                "tags": [
+                    "Admin"
+                ],
+                "summary": "Arsipkan atau pulihkan kelas",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Kode kelas",
+                        "name": "kode_kelas",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Status arsip",
+                        "name": "arsip",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/utils.HTTPResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/utils.HTTPResponse"
                         }
@@ -1422,6 +1469,12 @@ const docTemplate = `{
                 ],
                 "summary": "List Kelas",
                 "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Tampilkan kelas yang diarsipkan",
+                        "name": "arsip",
+                        "in": "query"
+                    },
                     {
                         "type": "boolean",
                         "description": "Filter berdasarkan role guru (true: pengajar, false: murid)",
@@ -2826,7 +2879,7 @@ const docTemplate = `{
         },
         "/pengguna/reset-password": {
             "post": {
-                "description": "Mereset password pengguna dengan verifikasi password lama",
+                "description": "Mengganti password akun sendiri dalam 10 menit sejak login",
                 "consumes": [
                     "application/json"
                 ],
@@ -3138,6 +3191,9 @@ const docTemplate = `{
                 "nama": {
                     "type": "string",
                     "example": "Eko Kusnandar"
+                },
+                "password_diubah": {
+                    "type": "string"
                 },
                 "phone": {
                     "type": "string",
@@ -3758,6 +3814,9 @@ const docTemplate = `{
                     "type": "string",
                     "example": "Belajar algoritma dan struktur data"
                 },
+                "diarsipkan": {
+                    "type": "boolean"
+                },
                 "dibuat": {
                     "type": "string",
                     "example": "2026-01-01T07:00:00+07:00"
@@ -3892,15 +3951,10 @@ const docTemplate = `{
         "pengguna.ResetPasswordRequest": {
             "type": "object",
             "required": [
-                "new_password",
-                "old_password"
+                "new_password"
             ],
             "properties": {
                 "new_password": {
-                    "type": "string",
-                    "minLength": 8
-                },
-                "old_password": {
                     "type": "string",
                     "minLength": 8
                 }

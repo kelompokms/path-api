@@ -191,6 +191,7 @@ func (h *Handler) ListPengguna(c *echo.Context) error {
 			ProfilePicture: r.ProfilePicture,
 			Role:           "guru",
 			Kelas:          kelas,
+			PasswordDiubah: r.PasswordDiubah,
 		})
 	}
 
@@ -208,6 +209,7 @@ func (h *Handler) ListPengguna(c *echo.Context) error {
 			ProfilePicture: r.ProfilePicture,
 			Role:           "murid",
 			Kelas:          kelas,
+			PasswordDiubah: r.PasswordDiubah,
 		})
 	}
 
@@ -343,6 +345,9 @@ func (h *Handler) DeletePengguna(c *echo.Context) error {
 //	@Produce		json
 //	@Param			tahun_ajaran	query		string	false	"Filter tahun ajaran"
 //	@Param			tingkat			query		int		false	"Filter tingkat kelas"
+//
+// @Param arsip query bool false "Tampilkan kelas yang diarsipkan"
+//
 //	@Param			nama			query		string	false	"Filter nama kelas"
 //	@Success		200				{object}	[]AdminKelasResponse
 //	@Failure		400,401,403,500	{object}	utils.HTTPResponse
@@ -366,6 +371,7 @@ func (h *Handler) ListKelas(c *echo.Context) error {
 	}
 
 	rows, err := h.db.ListAllKelas(c.Request().Context(), db.ListAllKelasParams{
+		Diarsipkan:  c.QueryParam("arsip") == "true",
 		TahunAjaran: pgtype.Text{String: tahunAjaran, Valid: tahunAjaran != ""},
 		Tingkat:     tingkatParam,
 		Nama:        pgtype.Text{String: nama, Valid: nama != ""},
@@ -732,6 +738,41 @@ func (h *Handler) UploadKelasCSV(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, utils.HTTPResponse{
 		Message: fmt.Sprintf("Berhasil membuat %d kelas dari CSV", berhasil),
 	})
+}
+
+// SetArsipKelas godoc
+//
+// @Summary Arsipkan atau pulihkan kelas
+// @Tags Admin
+// @Param kode_kelas path string true "Kode kelas"
+// @Success 204
+// @Failure 403 {object} utils.HTTPResponse
+// @Failure 404 {object} utils.HTTPResponse
+// @Param arsip query bool true "Status arsip"
+// @Router /admin/kelas/{kode_kelas}/arsip [patch]
+func (h *Handler) SetArsipKelas(c *echo.Context) error {
+	if _, err := requireAdminClaims(c); err != nil {
+		return err
+	}
+	kode := strings.TrimSpace(c.Param("kode_kelas"))
+	if kode == "" {
+		return echo.NewHTTPError(http.StatusBadRequest, "Kode kelas tidak valid")
+	}
+	arsip := c.QueryParam("arsip")
+	if arsip != "true" && arsip != "false" {
+		return echo.NewHTTPError(http.StatusBadRequest, "Status arsip tidak valid")
+	}
+	affected, err := h.db.SetArsipKelas(c.Request().Context(), db.SetArsipKelasParams{
+		KodeKelas: kode, Diarsipkan: arsip == "true",
+	})
+	if err != nil {
+		log.Println(err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "Gagal mengubah status arsip kelas")
+	}
+	if affected == 0 {
+		return echo.NewHTTPError(http.StatusNotFound, "Kelas tidak ditemukan")
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 // UpdatePengampuKelas godoc

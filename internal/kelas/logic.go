@@ -23,6 +23,9 @@ import (
 //	@Tags			Kelas
 //	@Accept			json
 //	@Produce		json
+//
+// @Param arsip query bool false "Tampilkan kelas yang diarsipkan"
+//
 //	@Param			guru		query		bool	false	"Filter berdasarkan role guru (true: pengajar, false: murid)"
 //	@Success		200			{object}	[]ListKelasResponse
 //	@Failure		400,401,500	{object}	utils.HTTPResponse
@@ -48,7 +51,11 @@ func (h *Handler) List(c *echo.Context) error {
 		}
 	}
 
-	rows, err := h.db.ListKelas(c.Request().Context(), claims.UserID)
+	arsip := c.QueryParam("arsip") == "true"
+	rows, err := h.db.ListKelas(c.Request().Context(), db.ListKelasParams{
+		PenggunaID: claims.UserID,
+		Diarsipkan: arsip,
+	})
 	if err != nil {
 		log.Println(err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "Gagal mengambil daftar kelas")
@@ -60,6 +67,7 @@ func (h *Handler) List(c *echo.Context) error {
 			continue
 		}
 		kelas = append(kelas, DetailKelasResponse{
+			Diarsipkan:   arsip,
 			ID:           row.ID,
 			Nama:         row.Nama,
 			Deskripsi:    row.Deskripsi,
@@ -98,14 +106,29 @@ func (h *Handler) Get(c *echo.Context) error {
 		return utils.ValidationErrorHandler(c, err)
 	}
 
-	kelas, err := h.db.GetKelas(c.Request().Context(), req.KodeKelas)
+	kelas, err := h.db.GetKelasBaca(c.Request().Context(), req.KodeKelas)
 	if err != nil {
 		log.Println(err)
 		return echo.NewHTTPError(http.StatusBadRequest, "Kelas tidak ditemukan")
 	}
 
+	claims, claimsErr := utils.GetClaims(c)
+	if kelas.Diarsipkan && claimsErr != nil {
+		return echo.NewHTTPError(http.StatusUnauthorized, "Tidak dapat mengakses data klaim")
+	}
+	if kelas.Diarsipkan {
+		member, err := h.db.IsAnggotaKelas(c.Request().Context(), db.IsAnggotaKelasParams{
+			KodeKelas: kelas.KodeKelas, PenggunaID: claims.UserID,
+		})
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "Gagal memeriksa keanggotaan kelas")
+		}
+		if !member {
+			return echo.NewHTTPError(http.StatusForbidden, "Anda bukan anggota kelas ini")
+		}
+	}
 	isGuru := false
-	if claims, err := utils.GetClaims(c); err == nil {
+	if claimsErr == nil {
 		isGuru, err = h.db.IsGuruKelas(c.Request().Context(), db.IsGuruKelasParams{
 			PenggunaID: claims.UserID,
 			KelasID:    kelas.ID,
@@ -114,9 +137,10 @@ func (h *Handler) Get(c *echo.Context) error {
 			log.Println(err)
 			return echo.NewHTTPError(http.StatusInternalServerError, "Gagal memeriksa role kelas")
 		}
-	}
 
+	}
 	return c.JSON(http.StatusOK, DetailKelasResponse{
+		Diarsipkan:  kelas.Diarsipkan,
 		ID:          kelas.ID,
 		Nama:        kelas.Nama,
 		Deskripsi:   kelas.Deskripsi,
@@ -432,7 +456,7 @@ func (h *Handler) ListAnggota(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	kelasRow, err := h.db.GetKelas(ctx, req.KodeKelas)
+	kelasRow, err := h.db.GetKelasBaca(ctx, req.KodeKelas)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return echo.NewHTTPError(http.StatusNotFound, "Kelas tidak ditemukan")
@@ -628,7 +652,7 @@ func (h *Handler) Leave(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "Tidak dapat mengakses data klaim")
 	}
 
-	err = h.db.LeaveKelas(c.Request().Context(), db.LeaveKelasParams{
+	affected, err := h.db.LeaveKelas(c.Request().Context(), db.LeaveKelasParams{
 		KodeKelas:  req.KodeKelas,
 		PenggunaID: claims.UserID,
 	})
@@ -636,6 +660,9 @@ func (h *Handler) Leave(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Gagal keluar dari kelas")
 	}
 
+	if affected == 0 {
+		return echo.NewHTTPError(http.StatusForbidden, "Anda bukan anggota kelas aktif ini")
+	}
 	return c.JSON(http.StatusOK, map[string]string{
 		"message": "Berhasil keluar dari kelas",
 	})

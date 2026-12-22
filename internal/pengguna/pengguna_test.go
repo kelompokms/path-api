@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"path-api/internal/db"
 	"path-api/internal/utils"
@@ -27,8 +28,9 @@ import (
 
 func setAuthContext(c *echo.Context, userID int32, admin bool) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, &utils.JWTCustomClaims{
-		UserID: userID,
-		Admin:  admin,
+		UserID:           userID,
+		Admin:            admin,
+		RegisteredClaims: jwt.RegisteredClaims{IssuedAt: jwt.NewNumericDate(time.Now())},
 	})
 	c.Set("user", token)
 }
@@ -227,6 +229,13 @@ func TestUpdateProfilePicture(t *testing.T) {
 	})
 }
 
+type bcryptPassword string
+
+func (password bcryptPassword) Match(value any) bool {
+	hash, ok := value.(pgtype.Text)
+	return ok && hash.Valid && bcrypt.CompareHashAndPassword([]byte(hash.String), []byte(password)) == nil
+}
+
 func TestResetPassword(t *testing.T) {
 	mockPool, err := pgxmock.NewPool()
 	require.NoError(t, err)
@@ -240,9 +249,22 @@ func TestResetPassword(t *testing.T) {
 
 	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("oldpassword123"), bcrypt.DefaultCost)
 
+	t.Run("rejects sessions without a recent login", func(t *testing.T) {
+		for _, issued := range []*jwt.NumericDate{nil, jwt.NewNumericDate(time.Now().Add(-11 * time.Minute))} {
+			req := httptest.NewRequest(http.MethodPost, "/pengguna/reset-password", nil)
+			c := e.NewContext(req, httptest.NewRecorder())
+			c.Set("user", jwt.NewWithClaims(jwt.SigningMethodHS256, &utils.JWTCustomClaims{
+				UserID:           1,
+				RegisteredClaims: jwt.RegisteredClaims{IssuedAt: issued},
+			}))
+			var httpErr *echo.HTTPError
+			require.ErrorAs(t, h.ResetPassword(c), &httpErr)
+			assert.Equal(t, http.StatusForbidden, httpErr.Code)
+		}
+	})
+
 	t.Run("successful reset password", func(t *testing.T) {
 		reqBody := ResetPasswordRequest{
-			OldPassword: "oldpassword123",
 			NewPassword: "newpassword123",
 		}
 		jsonBody, _ := json.Marshal(reqBody)
@@ -258,7 +280,7 @@ func TestResetPassword(t *testing.T) {
 			pgxmock.NewRows([]string{"password"}).AddRow(pgtype.Text{String: string(hashedPassword), Valid: true}),
 		)
 		// UpdatePasswordPengguna (Exec)
-		mockPool.ExpectExec("UPDATE").WithArgs(int32(1), pgxmock.AnyArg()).WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+		mockPool.ExpectExec("UPDATE pengguna SET password = .*password_diubah = CURRENT_TIMESTAMP").WithArgs(int32(1), bcryptPassword(reqBody.NewPassword)).WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
 		err := h.ResetPassword(c)
 		assert.NoError(t, err)
@@ -272,7 +294,6 @@ func TestResetPassword(t *testing.T) {
 			{String: "", Valid: true},
 		} {
 			reqBody := ResetPasswordRequest{
-				OldPassword: "oldpassword123",
 				NewPassword: "newpassword123",
 			}
 			jsonBody, _ := json.Marshal(reqBody)

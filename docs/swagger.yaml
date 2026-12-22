@@ -85,6 +85,8 @@ definitions:
       nama:
         example: Eko Kusnandar
         type: string
+      password_diubah:
+        type: string
       phone:
         example: "08123456789"
         type: string
@@ -505,6 +507,8 @@ definitions:
       deskripsi:
         example: Belajar algoritma dan struktur data
         type: string
+      diarsipkan:
+        type: boolean
       dibuat:
         example: "2026-01-01T07:00:00+07:00"
         type: string
@@ -604,12 +608,8 @@ definitions:
       new_password:
         minLength: 8
         type: string
-      old_password:
-        minLength: 8
-        type: string
     required:
     - new_password
-    - old_password
     type: object
   pengguna.UpdateEmailRequest:
     properties:
@@ -961,6 +961,10 @@ paths:
         in: query
         name: tingkat
         type: integer
+      - description: Tampilkan kelas yang diarsipkan
+        in: query
+        name: arsip
+        type: boolean
       - description: Filter nama kelas
         in: query
         name: nama
@@ -1028,6 +1032,33 @@ paths:
           schema:
             $ref: '#/definitions/utils.HTTPResponse'
       summary: Buat Kelas Manual (Admin)
+      tags:
+      - Admin
+  /admin/kelas/{kode_kelas}/arsip:
+    patch:
+      parameters:
+      - description: Kode kelas
+        in: path
+        name: kode_kelas
+        required: true
+        type: string
+      - description: Status arsip
+        in: query
+        name: arsip
+        required: true
+        type: boolean
+      responses:
+        "204":
+          description: No Content
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/utils.HTTPResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/utils.HTTPResponse'
+      summary: Arsipkan atau pulihkan kelas
       tags:
       - Admin
   /admin/kelas/{kode_kelas}/pengampu:
@@ -1821,6 +1852,10 @@ paths:
       description: List kelas menggunakan Bearer Token dan mengembalikan response
         list kelas beserta status role guru
       parameters:
+      - description: Tampilkan kelas yang diarsipkan
+        in: query
+        name: arsip
+        type: boolean
       - description: 'Filter berdasarkan role guru (true: pengajar, false: murid)'
         in: query
         name: guru
@@ -2771,7 +2806,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: Mereset password pengguna dengan verifikasi password lama
+      description: Mengganti password akun sendiri dalam 10 menit sejak login
       parameters:
       - description: Reset Password Request Payload
         in: body

@@ -90,7 +90,13 @@ RETURNING id, postingan_id, pengguna_id, lampiran, nilai, dibuat;
 
 -- name: DeletePengumpulanTugas :many
 DELETE FROM pengumpulan_tugas
-WHERE postingan_id = $1 AND pengguna_id = $2
+WHERE pengumpulan_tugas.postingan_id = $1 AND pengumpulan_tugas.pengguna_id = $2
+  AND nilai IS NULL
+  AND EXISTS (
+    SELECT 1 FROM postingan p
+    WHERE p.id = pengumpulan_tugas.postingan_id
+      AND (p.tenggat_waktu IS NULL OR p.tenggat_waktu > (now() AT TIME ZONE 'UTC'))
+  )
 RETURNING id, postingan_id, pengguna_id, lampiran, nilai, dibuat;
 
 -- name: ListTipePostingan :many

@@ -12,6 +12,7 @@ func (h *Handler) Routes(e *echo.Group) {
 	e.POST("/admin/kelas", h.CreateKelas)
 	e.POST("/admin/kelas/csv", h.UploadKelasCSV)
 	e.GET("/admin/kelas/csv/template", h.DownloadKelasCSVTemplate)
+	e.PATCH("/admin/kelas/:kode_kelas/arsip", h.SetArsipKelas)
 	e.PATCH("/admin/kelas/:kode_kelas/pengampu", h.UpdatePengampuKelas)
 	e.POST("/admin/kalender/agenda", h.CreateAgendaKalender)
 	e.PATCH("/admin/kalender/agenda/:agendaID", h.UpdateAgendaKalender)

@@ -174,10 +174,10 @@ func TestKoreksiTugasReadsSubmissionsAndReturnsScores(t *testing.T) {
 	defer mock.Close()
 
 	now := pgtype.Timestamp{Time: time.Now(), Valid: true}
-	mock.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu FROM kelas").
+	mock.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan FROM kelas").
 		WithArgs("PPLG10").
-		WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "tingkat", "deskripsi", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu"}).
-			AddRow(int32(1), "X PPLG 1", int16(10), "Desc", "2026/2027", "PPLG10", now, pgtype.Int4{Int32: 2, Valid: true}))
+		WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "tingkat", "deskripsi", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu", "diarsipkan"}).
+			AddRow(int32(1), "X PPLG 1", int16(10), "Desc", "2026/2027", "PPLG10", now, pgtype.Int4{Int32: 2, Valid: true}, false))
 	mock.ExpectQuery("SELECT COALESCE").
 		WithArgs(int32(2), int32(1)).
 		WillReturnRows(pgxmock.NewRows([]string{"is_guru"}).AddRow(true))
@@ -230,7 +230,7 @@ func TestKoreksiTugasReadsSubmissionsAndReturnsScores(t *testing.T) {
 	assert.Equal(t, int32(5), resp.Hasil[0].PenggunaID)
 	assert.Equal(t, 95, resp.Hasil[0].Nilai)
 	require.NotNil(t, resp.RekapFile)
-	assert.Equal(t, "rekap.xlsx", resp.RekapFile.Nama)
+	assert.Equal(t, "Hasil Koreksi - Kuis HTML.xlsx", resp.RekapFile.Nama)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -411,10 +411,10 @@ func TestSimilarityIndikasiRingkasAndOpsUsage(t *testing.T) {
 
 	now := pgtype.Timestamp{Time: time.Now(), Valid: true}
 	expectAssessmentDB := func(fitur string) {
-		mock.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu FROM kelas").
+		mock.ExpectQuery("SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan FROM kelas").
 			WithArgs("PPLG10").
-			WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "tingkat", "deskripsi", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu"}).
-				AddRow(int32(1), "X PPLG 1", int16(10), "Desc", "2026/2027", "PPLG10", now, pgtype.Int4{Int32: 2, Valid: true}))
+			WillReturnRows(pgxmock.NewRows([]string{"id", "nama", "tingkat", "deskripsi", "tahun_ajaran", "kode_kelas", "dibuat", "pengampu", "diarsipkan"}).
+				AddRow(int32(1), "X PPLG 1", int16(10), "Desc", "2026/2027", "PPLG10", now, pgtype.Int4{Int32: 2, Valid: true}, false))
 		mock.ExpectQuery("SELECT COALESCE").WithArgs(int32(2), int32(1)).WillReturnRows(pgxmock.NewRows([]string{"is_guru"}).AddRow(true))
 		mock.ExpectQuery("SELECT id, judul, deskripsi, lampiran, pengguna_id, kelas_id, tipe_id, dibuat, menerima_kiriman, tenggat_waktu").
 			WithArgs(int32(10), int32(1)).
@@ -487,16 +487,50 @@ func TestSimilarityIndikasiRingkasAndOpsUsage(t *testing.T) {
 	assert.Contains(t, sumResp.Jawaban, "Poin utama algoritma.")
 	assert.Contains(t, sumResp.Jawaban, "Langkah logis")
 
-	// 4. Ops Usage (admin only)
+	// 4. Ops Usage (admin)
 	opsReq := httptest.NewRequest(http.MethodGet, "/ai/ops/usage", nil)
 	opsRec := httptest.NewRecorder()
 	opsCtx := e.NewContext(opsReq, opsRec)
 	setAuthClaims(opsCtx, 1, "admin")
 	require.NoError(t, h.OpsUsage(opsCtx))
 	assert.Equal(t, http.StatusOK, opsRec.Code)
-	assert.Contains(t, opsRec.Body.String(), "750000")
+	assert.JSONEq(t, `{"free_quota":{"used":5,"limit":50,"remaining":45}}`, opsRec.Body.String())
 
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAdminCanOnlyMonitorAI(t *testing.T) {
+	e := echo.New()
+	protected := e.Group("", func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			setAuthClaims(c, 1, "admin")
+			return next(c)
+		}
+	})
+	(&Handler{}).Routes(protected)
+	for _, endpoint := range []string{"chat", "materi/explain", "materi/generate", "dokumen/ringkas", "koreksi", "similarity", "indikasi"} {
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/ai/"+endpoint, nil))
+		assert.Equal(t, http.StatusForbidden, rec.Code, endpoint)
+	}
+}
+
+func TestOpsUsagePersonal(t *testing.T) {
+	for role, actor := range map[string]string{"guru": "guru:2", "murid": "siswa:2"} {
+		t.Run(role, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, actor, r.Header.Get("X-Actor-Id"))
+				_, _ = w.Write([]byte(`{"budget":{"limit":200,"remaining":75},"total_usd":42}`))
+			}))
+			defer upstream.Close()
+			h := &Handler{httpClient: upstream.Client(), baseURL: upstream.URL, apiKey: "test"}
+			rec := httptest.NewRecorder()
+			ctx := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/ai/ops/usage", nil), rec)
+			setAuthClaims(ctx, 2, role)
+			require.NoError(t, h.OpsUsage(ctx))
+			assert.JSONEq(t, `{"remaining_percent":37.5}`, rec.Body.String())
+		})
+	}
 }
 
 func TestChatFallbackOnFreeRateLimitAndExtractsLampiranText(t *testing.T) {

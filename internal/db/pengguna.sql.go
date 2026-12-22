@@ -174,11 +174,12 @@ SELECT
     p.email,
     COALESCE(p.phone, '')::text AS phone,
     COALESCE(p.profile_picture, '')::text AS profile_picture,
-    COALESCE(ARRAY_AGG(DISTINCT k.nama) FILTER (WHERE k.id IS NOT NULL), '{}')::text[] AS kelas
+    COALESCE(ARRAY_AGG(DISTINCT k.nama) FILTER (WHERE k.id IS NOT NULL), '{}')::text[] AS kelas,
+    COALESCE(to_char(p.password_diubah AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')::text AS password_diubah
 FROM pengguna p
 JOIN role_pengguna rp ON rp.id = p.id_role_pengguna
 LEFT JOIN anggota_kelas ak ON ak.pengguna_id = p.id AND ak.guru = TRUE
-LEFT JOIN kelas k ON k.pengampu = p.id OR k.id = ak.kelas_id
+LEFT JOIN kelas k ON NOT k.diarsipkan AND (k.pengampu = p.id OR k.id = ak.kelas_id)
 WHERE rp.nama = 'guru' AND p.aktif = TRUE
 GROUP BY p.id
 ORDER BY p.nama ASC
@@ -191,6 +192,7 @@ type ListAllGuruRow struct {
 	Phone          string   `json:"phone"`
 	ProfilePicture string   `json:"profile_picture"`
 	Kelas          []string `json:"kelas"`
+	PasswordDiubah string   `json:"password_diubah"`
 }
 
 func (q *Queries) ListAllGuru(ctx context.Context) ([]ListAllGuruRow, error) {
@@ -209,6 +211,7 @@ func (q *Queries) ListAllGuru(ctx context.Context) ([]ListAllGuruRow, error) {
 			&i.Phone,
 			&i.ProfilePicture,
 			&i.Kelas,
+			&i.PasswordDiubah,
 		); err != nil {
 			return nil, err
 		}
@@ -227,11 +230,12 @@ SELECT
     p.email,
     COALESCE(p.phone, '')::text AS phone,
     COALESCE(p.profile_picture, '')::text AS profile_picture,
-    COALESCE(ARRAY_AGG(DISTINCT k.nama) FILTER (WHERE k.id IS NOT NULL), '{}')::text[] AS kelas
+    COALESCE(ARRAY_AGG(DISTINCT k.nama) FILTER (WHERE k.id IS NOT NULL), '{}')::text[] AS kelas,
+    COALESCE(to_char(p.password_diubah AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')::text AS password_diubah
 FROM pengguna p
 JOIN role_pengguna rp ON rp.id = p.id_role_pengguna
 LEFT JOIN anggota_kelas ak ON ak.pengguna_id = p.id
-LEFT JOIN kelas k ON k.id = ak.kelas_id
+LEFT JOIN kelas k ON k.id = ak.kelas_id AND NOT k.diarsipkan
 WHERE rp.nama = 'murid' AND p.aktif = TRUE
 GROUP BY p.id
 ORDER BY p.nama ASC
@@ -244,6 +248,7 @@ type ListAllMuridRow struct {
 	Phone          string   `json:"phone"`
 	ProfilePicture string   `json:"profile_picture"`
 	Kelas          []string `json:"kelas"`
+	PasswordDiubah string   `json:"password_diubah"`
 }
 
 func (q *Queries) ListAllMurid(ctx context.Context) ([]ListAllMuridRow, error) {
@@ -262,6 +267,7 @@ func (q *Queries) ListAllMurid(ctx context.Context) ([]ListAllMuridRow, error) {
 			&i.Phone,
 			&i.ProfilePicture,
 			&i.Kelas,
+			&i.PasswordDiubah,
 		); err != nil {
 			return nil, err
 		}
@@ -281,7 +287,7 @@ SELECT
     pengguna.nama as nama_pengguna
 FROM anggota_kelas
 JOIN pengguna ON pengguna_id = pengguna.id
-JOIN kelas ON kelas_id = kelas.id
+JOIN kelas ON kelas_id = kelas.id AND NOT kelas.diarsipkan
 WHERE guru = TRUE AND pengguna.aktif = TRUE
 `
 
@@ -348,7 +354,7 @@ func (q *Queries) UpdateEmailPengguna(ctx context.Context, arg UpdateEmailPenggu
 }
 
 const updatePasswordPengguna = `-- name: UpdatePasswordPengguna :exec
-UPDATE pengguna SET password = $2 WHERE id = $1 AND aktif = TRUE
+UPDATE pengguna SET password = $2, password_diubah = CURRENT_TIMESTAMP WHERE id = $1 AND aktif = TRUE
 `
 
 type UpdatePasswordPenggunaParams struct {

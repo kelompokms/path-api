@@ -16,11 +16,11 @@ SELECT 1 FROM (
     SELECT 1 FROM anggota_kelas ak
     JOIN kelas k ON k.id = ak.kelas_id
     JOIN pengguna p ON p.id = ak.pengguna_id
-    WHERE ak.pengguna_id = $1 AND k.kode_kelas = $2 AND p.aktif = TRUE
+    WHERE ak.pengguna_id = $1 AND NOT k.diarsipkan AND k.kode_kelas = $2 AND p.aktif = TRUE
     UNION ALL
     SELECT 1 FROM kelas k2
     JOIN pengguna p2 ON p2.id = k2.pengampu
-    WHERE k2.pengampu = $1 AND k2.kode_kelas = $2 AND p2.aktif = TRUE
+    WHERE k2.pengampu = $1 AND NOT k2.diarsipkan AND k2.kode_kelas = $2 AND p2.aktif = TRUE
 ) AS membership
 LIMIT 1
 `
@@ -70,7 +70,7 @@ func (q *Queries) CreateKelas(ctx context.Context, arg CreateKelasParams) error 
 }
 
 const getKelas = `-- name: GetKelas :one
-SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu FROM kelas WHERE kode_kelas = $1
+SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan FROM kelas WHERE NOT diarsipkan AND kode_kelas = $1
 `
 
 func (q *Queries) GetKelas(ctx context.Context, kodeKelas string) (Kela, error) {
@@ -85,16 +85,49 @@ func (q *Queries) GetKelas(ctx context.Context, kodeKelas string) (Kela, error) 
 		&i.KodeKelas,
 		&i.Dibuat,
 		&i.Pengampu,
+		&i.Diarsipkan,
+	)
+	return i, err
+}
+
+const getKelasBaca = `-- name: GetKelasBaca :one
+SELECT id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan FROM kelas WHERE kode_kelas = $1
+`
+
+func (q *Queries) GetKelasBaca(ctx context.Context, kodeKelas string) (Kela, error) {
+	row := q.db.QueryRow(ctx, getKelasBaca, kodeKelas)
+	var i Kela
+	err := row.Scan(
+		&i.ID,
+		&i.Nama,
+		&i.Tingkat,
+		&i.Deskripsi,
+		&i.TahunAjaran,
+		&i.KodeKelas,
+		&i.Dibuat,
+		&i.Pengampu,
+		&i.Diarsipkan,
 	)
 	return i, err
 }
 
 const getKelasID = `-- name: GetKelasID :one
-SELECT id FROM kelas WHERE kode_kelas = $1
+SELECT id FROM kelas WHERE NOT diarsipkan AND kode_kelas = $1
 `
 
 func (q *Queries) GetKelasID(ctx context.Context, kodeKelas string) (int32, error) {
 	row := q.db.QueryRow(ctx, getKelasID, kodeKelas)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getKelasIDBaca = `-- name: GetKelasIDBaca :one
+SELECT id FROM kelas WHERE kode_kelas = $1
+`
+
+func (q *Queries) GetKelasIDBaca(ctx context.Context, kodeKelas string) (int32, error) {
+	row := q.db.QueryRow(ctx, getKelasIDBaca, kodeKelas)
 	var id int32
 	err := row.Scan(&id)
 	return id, err
@@ -166,9 +199,9 @@ func (q *Queries) JoinKelas(ctx context.Context, arg JoinKelasParams) error {
 	return err
 }
 
-const leaveKelas = `-- name: LeaveKelas :exec
+const leaveKelas = `-- name: LeaveKelas :execrows
 DELETE FROM anggota_kelas
-WHERE pengguna_id = $1 AND kelas_id = (SELECT id FROM kelas WHERE kode_kelas = $2 LIMIT 1)
+WHERE pengguna_id = $1 AND kelas_id = (SELECT id FROM kelas WHERE NOT diarsipkan AND kode_kelas = $2 LIMIT 1)
 `
 
 type LeaveKelasParams struct {
@@ -176,9 +209,12 @@ type LeaveKelasParams struct {
 	KodeKelas  string `json:"kode_kelas"`
 }
 
-func (q *Queries) LeaveKelas(ctx context.Context, arg LeaveKelasParams) error {
-	_, err := q.db.Exec(ctx, leaveKelas, arg.PenggunaID, arg.KodeKelas)
-	return err
+func (q *Queries) LeaveKelas(ctx context.Context, arg LeaveKelasParams) (int64, error) {
+	result, err := q.db.Exec(ctx, leaveKelas, arg.PenggunaID, arg.KodeKelas)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const listAllKelas = `-- name: ListAllKelas :many
@@ -197,6 +233,7 @@ LEFT JOIN pengguna p ON p.id = k.pengampu AND p.aktif = TRUE
 WHERE ($1::text IS NULL OR LOWER(k.tahun_ajaran) = LOWER($1::text))
   AND ($2::smallint IS NULL OR k.tingkat = $2::smallint)
   AND ($3::text IS NULL OR k.nama ILIKE '%' || $3::text || '%')
+  AND k.diarsipkan = $4::boolean
 ORDER BY k.tahun_ajaran DESC, k.tingkat ASC, k.nama ASC
 `
 
@@ -204,6 +241,7 @@ type ListAllKelasParams struct {
 	TahunAjaran pgtype.Text `json:"tahun_ajaran"`
 	Tingkat     pgtype.Int2 `json:"tingkat"`
 	Nama        pgtype.Text `json:"nama"`
+	Diarsipkan  bool        `json:"diarsipkan"`
 }
 
 type ListAllKelasRow struct {
@@ -219,7 +257,12 @@ type ListAllKelasRow struct {
 }
 
 func (q *Queries) ListAllKelas(ctx context.Context, arg ListAllKelasParams) ([]ListAllKelasRow, error) {
-	rows, err := q.db.Query(ctx, listAllKelas, arg.TahunAjaran, arg.Tingkat, arg.Nama)
+	rows, err := q.db.Query(ctx, listAllKelas,
+		arg.TahunAjaran,
+		arg.Tingkat,
+		arg.Nama,
+		arg.Diarsipkan,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -333,10 +376,16 @@ JOIN pengguna caller ON caller.id = $1::integer AND caller.aktif = TRUE
 LEFT JOIN pengguna pengampu_user ON pengampu_user.id = k.pengampu AND pengampu_user.aktif = TRUE
 LEFT JOIN anggota_kelas ak
     ON ak.kelas_id = k.id AND ak.pengguna_id = $1::integer
-WHERE ak.pengguna_id = $1::integer OR k.pengampu = $1::integer
+WHERE k.diarsipkan = $2::boolean
+  AND (ak.pengguna_id = $1::integer OR k.pengampu = $1::integer)
 GROUP BY k.id, pengampu_user.id, pengampu_user.nama
 ORDER BY k.dibuat DESC, k.id DESC
 `
+
+type ListKelasParams struct {
+	PenggunaID int32 `json:"pengguna_id"`
+	Diarsipkan bool  `json:"diarsipkan"`
+}
 
 type ListKelasRow struct {
 	ID           int32            `json:"id"`
@@ -351,8 +400,8 @@ type ListKelasRow struct {
 	NamaPengampu string           `json:"nama_pengampu"`
 }
 
-func (q *Queries) ListKelas(ctx context.Context, penggunaID int32) ([]ListKelasRow, error) {
-	rows, err := q.db.Query(ctx, listKelas, penggunaID)
+func (q *Queries) ListKelas(ctx context.Context, arg ListKelasParams) ([]ListKelasRow, error) {
+	rows, err := q.db.Query(ctx, listKelas, arg.PenggunaID, arg.Diarsipkan)
 	if err != nil {
 		return nil, err
 	}
@@ -383,9 +432,9 @@ func (q *Queries) ListKelas(ctx context.Context, penggunaID int32) ([]ListKelasR
 }
 
 const listKelasDiampu = `-- name: ListKelasDiampu :many
-SELECT k.id, k.nama, k.tingkat, k.deskripsi, k.tahun_ajaran, k.kode_kelas, k.dibuat, k.pengampu FROM kelas k
+SELECT k.id, k.nama, k.tingkat, k.deskripsi, k.tahun_ajaran, k.kode_kelas, k.dibuat, k.pengampu, k.diarsipkan FROM kelas k
 JOIN pengguna p ON p.id = k.pengampu AND p.aktif = TRUE
-WHERE k.pengampu = $1
+WHERE k.pengampu = $1 AND NOT k.diarsipkan
 `
 
 func (q *Queries) ListKelasDiampu(ctx context.Context, pengampu pgtype.Int4) ([]Kela, error) {
@@ -406,6 +455,7 @@ func (q *Queries) ListKelasDiampu(ctx context.Context, pengampu pgtype.Int4) ([]
 			&i.KodeKelas,
 			&i.Dibuat,
 			&i.Pengampu,
+			&i.Diarsipkan,
 		); err != nil {
 			return nil, err
 		}
@@ -417,13 +467,30 @@ func (q *Queries) ListKelasDiampu(ctx context.Context, pengampu pgtype.Int4) ([]
 	return items, nil
 }
 
+const setArsipKelas = `-- name: SetArsipKelas :execrows
+UPDATE kelas SET diarsipkan = $2 WHERE kode_kelas = $1
+`
+
+type SetArsipKelasParams struct {
+	KodeKelas  string `json:"kode_kelas"`
+	Diarsipkan bool   `json:"diarsipkan"`
+}
+
+func (q *Queries) SetArsipKelas(ctx context.Context, arg SetArsipKelasParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setArsipKelas, arg.KodeKelas, arg.Diarsipkan)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateKelas = `-- name: UpdateKelas :one
 UPDATE kelas
 SET
     nama = COALESCE($2, nama),
     deskripsi = COALESCE($3, deskripsi)
-WHERE kode_kelas = $1
-RETURNING id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu
+WHERE NOT diarsipkan AND kode_kelas = $1
+RETURNING id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan
 `
 
 type UpdateKelasParams struct {
@@ -444,6 +511,7 @@ func (q *Queries) UpdateKelas(ctx context.Context, arg UpdateKelasParams) (Kela,
 		&i.KodeKelas,
 		&i.Dibuat,
 		&i.Pengampu,
+		&i.Diarsipkan,
 	)
 	return i, err
 }
@@ -451,8 +519,8 @@ func (q *Queries) UpdateKelas(ctx context.Context, arg UpdateKelasParams) (Kela,
 const updatePengampuKelas = `-- name: UpdatePengampuKelas :one
 UPDATE kelas
 SET pengampu = $2
-WHERE kode_kelas = $1
-RETURNING id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu
+WHERE NOT diarsipkan AND kode_kelas = $1
+RETURNING id, nama, tingkat, deskripsi, tahun_ajaran, kode_kelas, dibuat, pengampu, diarsipkan
 `
 
 type UpdatePengampuKelasParams struct {
@@ -472,6 +540,7 @@ func (q *Queries) UpdatePengampuKelas(ctx context.Context, arg UpdatePengampuKel
 		&i.KodeKelas,
 		&i.Dibuat,
 		&i.Pengampu,
+		&i.Diarsipkan,
 	)
 	return i, err
 }
@@ -480,7 +549,7 @@ const updateRoleKelas = `-- name: UpdateRoleKelas :exec
 UPDATE anggota_kelas
 SET guru = $3
 WHERE pengguna_id = $1
-AND kelas_id = (SELECT id FROM kelas WHERE kode_kelas = $2 LIMIT 1)
+AND kelas_id = (SELECT id FROM kelas WHERE NOT diarsipkan AND kode_kelas = $2 LIMIT 1)
 `
 
 type UpdateRoleKelasParams struct {

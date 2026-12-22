@@ -50,6 +50,7 @@ func NewTokenWithRole(userID int32, role string) (string, error) {
 		Admin:  normalized == "admin",
 		Role:   normalized,
 		RegisteredClaims: jwt.RegisteredClaims{
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour * 168)),
 		},
 	}

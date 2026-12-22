@@ -7,6 +7,7 @@ import (
 	"path-api/internal/db"
 	"path-api/internal/files"
 	"path-api/internal/utils"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/labstack/echo/v5"
@@ -180,7 +181,7 @@ func (h *Handler) UpdateProfilePicture(c *echo.Context) error {
 // ResetPassword godoc
 //
 //	@Summary		Reset Password Pengguna
-//	@Description	Mereset password pengguna dengan verifikasi password lama
+//	@Description	Mengganti password akun sendiri dalam 10 menit sejak login
 //	@Tags			Pengguna
 //	@Accept			json
 //	@Produce		json
@@ -192,6 +193,10 @@ func (h *Handler) ResetPassword(c *echo.Context) error {
 	claims, err := utils.GetClaims(c)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "Tidak dapat mengakses informasi user")
+	}
+
+	if claims.IssuedAt == nil || claims.IssuedAt.Time.After(time.Now()) || time.Since(claims.IssuedAt.Time) > 10*time.Minute {
+		return echo.NewHTTPError(http.StatusForbidden, "Silakan keluar dan masuk kembali sebelum mengganti password")
 	}
 
 	req := new(ResetPasswordRequest)
@@ -210,12 +215,6 @@ func (h *Handler) ResetPassword(c *echo.Context) error {
 
 	if !password.Valid || password.String == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "Akun OAuth tidak memiliki password")
-	}
-
-	err = bcrypt.CompareHashAndPassword([]byte(password.String), []byte(req.OldPassword))
-	if err != nil {
-		log.Println(err)
-		return echo.NewHTTPError(http.StatusBadRequest, "Password tidak sesuai dengan password lama")
 	}
 
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
